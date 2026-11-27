@@ -557,7 +557,8 @@ const CFG = {
   PRICE: '14,90 €',
   BUY_URL: 'https://josemanu4.gumroad.com/l/vcjxxe',   /* <- cambia por tu enlace real de Gumroad */
   PERMALINK: 'vcjxxe',
-  VERIFY_ONLINE: false,   /* pon true cuando el producto exista en Gumroad: valida la clave contra su API (si no hay conexion o CORS, cae a validacion por formato) */
+  VERIFY_ONLINE: true,   /* la activacion se valida contra la API de Gumroad (hace falta conexion solo esa primera vez) */
+  PRODUCT_ID: 'aI1yxMpK--TffrSiH_oTMg==',
   FREE_LIMIT: 30,
   SECONDS_PER_MOV: 15
 };
@@ -688,22 +689,24 @@ async function activateLicense(key) {
   if (!KEY_RE.test(key)) return { ok: false, msg: 'El formato de la clave no es válido (debe ser 4 bloques de 8 caracteres separados por guiones).' };
   let verified = 'formato';
   if (CFG.VERIFY_ONLINE) {
+    let j;
     try {
-      const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000);
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 8000);
       const r = await fetch('https://api.gumroad.com/v2/licenses/verify', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ product_permalink: CFG.PERMALINK, license_key: key, increment_uses_count: 'false' }), signal: ctl.signal });
-      const j = await r.json();
-      if (j && j.success === false) return { ok: false, msg: 'Gumroad no reconoce esta clave para este producto.' };
-      if (j && j.success === true) verified = 'gumroad';
-    } catch (e) { /* sin conexion o bloqueado: se acepta por formato */ }
+        body: new URLSearchParams({ product_id: CFG.PRODUCT_ID, license_key: key, increment_uses_count: 'false' }), signal: ctl.signal });
+      clearTimeout(to); j = await r.json();
+    } catch (e) { return { ok: false, msg: 'No he podido comprobar la clave. Para activar la licencia hace falta conexión a internet esta primera vez; después funciona sin conexión.' }; }
+    if (!j || j.success !== true) return { ok: false, msg: 'Gumroad no reconoce esta clave para este producto. Revisa que la hayas copiado completa.' };
+    if (j.purchase && (j.purchase.refunded || j.purchase.chargebacked)) return { ok: false, msg: 'Esta licencia corresponde a una compra reembolsada o disputada.' };
+    verified = 'gumroad';
   }
   S.pro = true; store.set('cbp_license', { key, verified });
   const saved = store.get('cbp_rules', {}); S.rules = Object.assign({}, saved, S.rules); persistRules();
-  return { ok: true, msg: verified === 'gumroad' ? 'Licencia verificada con Gumroad.' : 'Licencia activada (verificada solo por formato, sin conexión).' };
+  return { ok: true, msg: verified === 'gumroad' ? 'Licencia verificada con Gumroad. Ya puedes usar Pro sin conexión.' : 'Licencia activada (solo por formato).' };
 }
 function loadLicense() {
   const l = store.get('cbp_license', null);
-  if (l && KEY_RE.test(l.key || '')) { S.pro = true; S.rules = store.get('cbp_rules', {}); }
+  if (l && KEY_RE.test(l.key || '') && (!CFG.VERIFY_ONLINE || l.verified === 'gumroad')) { S.pro = true; S.rules = store.get('cbp_rules', {}); }
 }
 </script>
 <script>/* ===== ui.js - pantalla, eventos y modales ===== */
